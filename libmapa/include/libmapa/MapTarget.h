@@ -1,0 +1,282 @@
+#ifndef LIBMAPA_MAPTARGET_H_
+#define LIBMAPA_MAPTARGET_H_
+
+#include <QColor>
+#include <QDateTime>
+#include <QGeoCoordinate>
+#include <QImage>
+#include <QMetaType>
+#include <QPointF>
+#include <QString>
+#include <QStringList>
+#include <QVariant>
+#include <QVector>
+
+#include <cmath>
+#include <functional>
+#include <limits>
+#include <optional>
+
+namespace libmapa {
+
+/*!
+ * \brief Un trozo de texto de una linea del formulario de un objetivo, con su color.
+ *
+ * Un \a color invalido se dibuja con el color por defecto del rotulo (negro).
+ */
+struct TargetLabelSegment
+{
+    QString text;
+    QColor color;
+};
+
+//! Una linea del formulario: uno o varios segmentos seguidos (cada uno con su color).
+struct TargetLabelLine
+{
+    QVector<TargetLabelSegment> segments;
+};
+
+/*!
+ * \brief Donde se coloca la caja del rotulo de un objetivo respecto a su desplazamiento.
+ *
+ * \a Classic es la de siempre y el valor por defecto: la caja arranca a la derecha
+ * del simbolo y el desplazamiento la mueve. \a Hanging cuelga la caja del punto
+ * \a posicion + desplazamiento por la esquina MAS CERCANA al objetivo (la que
+ * dice el azimut del desplazamiento): el rotulo queda entero del lado al que se
+ * arrastro y la linea guia termina en esa esquina.
+ */
+enum class TargetLabelPlacement {
+    Classic = 0,
+    Hanging
+};
+
+/*!
+ * \brief Aspecto comun de los rotulos de TODOS los objetivos (MapWidget::setTargetLabelFormat).
+ *
+ * Los valores por defecto reproducen el rotulo de siempre.
+ */
+struct TargetLabelFormat
+{
+    //! Como se coloca la caja respecto al desplazamiento.
+    TargetLabelPlacement placement = TargetLabelPlacement::Classic;
+
+    //! Fuente monoespaciada (las columnas quedan alineadas entre objetivos).
+    bool monospace = false;
+
+    //! Caracteres que se muestran como maximo por linea (el resto se corta);
+    //! 0 = sin limite. Con un valor > 0 y fuente monoespaciada, el ancho de la
+    //! caja es fijo: esa cantidad de columnas, haya el texto que haya.
+    int maxChars = 0;
+
+    //! Columnas reservadas para cada segmento de las lineas que tienen varios
+    //! (p. ej. {8, 8}: dos segmentos de 8 caracteres). El texto de un segmento se
+    //! corta a su ancho y el segmento siguiente empieza donde acaba la columna,
+    //! aunque el primero este vacio. Vacio = cada segmento ocupa lo que mide.
+    QVector<int> segmentChars;
+};
+
+// --- AÑADIDO LOCAL SAS-3 (no existe en upstream: lo usa CAdaptadorMapa) ---
+//! Símbolos de navegación por tipo de buque (como en las webs de tráfico).
+//! Lo dibuja TargetLayer según MapTarget::tipoSimbolo; se cambia con
+//! MapWidget::setTargetSymbol. Si upstream añade simbología propia, este
+//! bloque se revisa antes de borrarlo.
+enum SimboloBuque {
+    SimboloGenerico = 0,   //!< galón (chevron)
+    SimboloPesquero = 1,   //!< rombo
+    SimboloVelero = 2,     //!< círculo
+    SimboloPasaje = 3,     //!< cuadrado
+    SimboloCarga = 4,      //!< hexágono
+    SimboloTanque = 5,     //!< doble galón
+    SimboloAltaVelocidad = 6, //!< triángulo fino
+    SimboloPlacer = 7,     //!< triángulo
+    SimboloOscuro = 8,     //!< rombo hueco con X: buque oscuro (radar sin AIS)
+    SimboloBoya = 9        //!< rombo relleno con punto central: boya / AtoN AIS
+};
+// --- FIN AÑADIDO LOCAL SAS-3 ---
+
+/*!
+ * \brief Un objetivo movil: posicion, rumbo y una etiqueta de texto.
+ *
+ * A diferencia de MapFeature (entidades estaticas que se editan a mano), un
+ * MapTarget se actualiza en tiempo real desde una fuente externa. La libreria
+ * lleva su traza (las ultimas posiciones) y lo dibuja en una capa propia, para
+ * que actualizar cientos de objetivos no obligue a redibujar las zonas
+ * estaticas.
+ *
+ * La identidad la pone la aplicacion: suele ser un identificador de pista, un
+ * MMSI o similar. Si se deja en -1, MapWidget asigna uno.
+ */
+struct MapTarget
+{
+    qint64 id = -1;
+
+    QGeoCoordinate position;
+    double headingDeg = 0.0;   //!< 0 = norte, sentido horario. Orienta el simbolo.
+    double speed = 0.0;        //!< Informativo; la libreria no lo interpreta.
+
+    QString label;             //!< Texto que se dibuja junto al objetivo.
+
+    //! Clase que la aplicacion asigna al objetivo ("buque", "aeronave", "uav"...).
+    //! La libreria no la interpreta; sirve para que la app elija simbolo o filtre.
+    QString kind;
+
+    //! Datos libres del objetivo (p.ej. mmsi/imo para AIS, callsign/squawk para
+    //! ADS-B, bateria/enlace para un UAV). La libreria los guarda y los devuelve
+    //! tal cual, SIN interpretarlos: asi un mismo MapTarget vale para cualquier
+    //! dominio sin que la libreria conozca su semantica.
+    QVariantMap attributes;
+
+    QColor color = QColor(0xff, 0x8f, 0x00);   //!< Simbolo y traza.
+    bool labelVisible = true;
+    bool trailVisible = true;
+
+    // --- AÑADIDO LOCAL SAS-3 (no existe en upstream: simbología náutica
+    // propia de Sas-3; la dibuja TargetLayer y la fija CAdaptadorMapa) ---
+    //! Tipo de símbolo (navegación): ver SimboloBuque.
+    int tipoSimbolo = SimboloGenerico;
+    //! true = buque propio: se dibuja como doble círculo (estilo ECDIS).
+    bool esBuquePropio = false;
+    //! true = estación costera (modo tierra): se dibuja como rombo con
+    //! mástil sobre línea de tierra, en vez del doble círculo.
+    bool esEstacionTierra = false;
+    //! true = alarma de colisión: se dibuja en rojo.
+    bool peligro = false;
+    //! Icono pequeño (p. ej. la banderita del país de bandera), ya escalado
+    //! al tamaño de dibujo (recomendado ~28x15 px). Se dibuja centrado sobre
+    //! el símbolo, como una bandera al mástil. Vacío = no se dibuja.
+    QImage icono;
+    // --- FIN AÑADIDO LOCAL SAS-3 ---
+
+    /*!
+     * \brief false = el objetivo NO se ve ni se puede pinchar, pero sigue existiendo.
+     *
+     * Silencia visualmente un contacto sin perderlo (ocultar no es borrar): no se
+     * dibuja (ni simbolo, ni traza, ni rotulo), no cuenta para la agrupacion, no sale en
+     * \ref MapWidget::targetAt ni \ref MapWidget::hitTest, y lo que cuelga de el tampoco: sus
+     * anillos y marcaciones, sus sectores y circulos con dueno (MapFeature::originTargetId, que
+     * quedan SUSPENDIDOS: ni se ven, ni se pinchan, ni cuentan como zona, y reaparecen al
+     * mostrarlo) y las lineas de alerta CPA de las que es extremo.
+     * Sigue contando para las zonas vigiladas, las alertas de proximidad,
+     * \ref MapWidget::targets, \ref MapWidget::targetHistory y la exportacion. Manda sobre
+     * el filtro de objetivos y se SUMA a \ref MapWidget::setTargetsVisible (la capa entera).
+     * Ocultar el objetivo resaltado le quita el resaltado. Se cambia con
+     * \ref MapWidget::setTargetVisible; no se persiste. Como el resto del struct, un
+     * \ref MapWidget::addTarget con un MapTarget nuevo lo repone al valor que traiga.
+     */
+    bool visible = true;
+
+    /*!
+     * \brief Longitud PROPIA de la traza dibujada de este objetivo.
+     *
+     * Sin fijar (por defecto), vale la global (\ref MapWidget::setTargetTrailLength).
+     * Fijada: < 0 = toda, 0 = sin traza, N = las ultimas N posiciones; manda sobre la
+     * global solo para MOSTRAR: el historial (\ref MapWidget::targetHistory) no cambia.
+     * Al ampliarla se reconstruye desde el historial. Ver \ref MapWidget::setTargetTrailLengthFor.
+     */
+    std::optional<int> trailLength;
+
+    /*!
+     * \brief Color PROPIO del halo del rotulo (formulario) de este objetivo.
+     *
+     * Sin fijar (por defecto), el halo por defecto de los objetivos
+     * (\ref MapWidget::setDefaultTargetLabelHaloColor; al principio, el blanco
+     * semitransparente de siempre). Un color valido
+     * lo sustituye; con alfa 0 no hay halo. Util cuando el color del texto es claro
+     * (un objetivo blanco con halo blanco no se lee). El grosor (1 px) no cambia. Ver
+     * \ref MapWidget::setTargetLabelHaloColor.
+     */
+    std::optional<QColor> labelHaloColor;
+
+    //! Desplazamiento de la ETIQUETA respecto al objetivo, en PIXELES. Relativo
+    //! al punto: al moverse el objetivo, la etiqueta lo sigue; arrastrar la
+    //! etiqueta solo cambia esto. (0,0) = pegada al simbolo. Cuando no es nula
+    //! se traza una LINEA GUIA del objetivo a la caja de texto.
+    QPointF labelOffsetPx = QPointF(0.0, 0.0);
+
+    //! true si el desplazamiento de ESTE objetivo es el suyo (lo fijo la app o el
+    //! operador al arrastrarlo); false = vale el desplazamiento por defecto de
+    //! MapWidget::setDefaultTargetLabelOffset. Por compatibilidad, un
+    //! \a labelOffsetPx distinto de (0,0) cuenta como fijado aunque este a false.
+    bool labelOffsetSet = false;
+
+    //! Rotulo con colores por segmento. Vacio = se dibuja \a label (texto plano, de
+    //! un solo color, una linea por '\n') como siempre. Si tiene lineas, manda
+    //! sobre \a label; el alto del rotulo es el numero de lineas.
+    QVector<TargetLabelLine> labelContent;
+
+    bool isValid() const { return position.isValid(); }
+};
+
+/*!
+ * \brief Un punto del historial de un objetivo: donde estaba y cuando.
+ *
+ * El primero del historial es el ORIGEN: donde se vio el objetivo por primera
+ * vez en el sistema. La hora es la que dio la app al actualizar (p. ej. la del
+ * mensaje AIS) o, si no dio ninguna, la del momento de la actualizacion (UTC).
+ */
+struct TargetTrackPoint
+{
+    QGeoCoordinate position;
+    QDateTime time;
+
+    bool isValid() const { return position.isValid(); }
+};
+
+/*!
+ * \brief Que objetivos mostrar (MapWidget::setTargetFilter).
+ *
+ * Un objetivo PASA si cumple todos los criterios que se fijen (los que se
+ * dejan sin poner no filtran). Los que no pasan se ocultan o, con \a dim, se
+ * dibujan tenues. La libreria no interpreta el dominio: el \c kind y los
+ * atributos los pone la app, y para lo que no cubren los criterios fijos esta
+ * \a predicate.
+ */
+struct TargetFilter
+{
+    //! Clases admitidas (MapTarget::kind). Vacio = todas.
+    QStringList kinds;
+    //! Velocidad minima y maxima en m/s (NaN = sin limite). Es la que da la app
+    //! con MapWidget::setTargetVelocity o, si no, la estimada por la traza.
+    double minSpeed = std::numeric_limits<double>::quiet_NaN();
+    double maxSpeed = std::numeric_limits<double>::quiet_NaN();
+    //! Solo los que estan dentro de alguna zona vigilada (watchZone).
+    bool onlyInWatchedZones = false;
+    //! Criterio libre de la app (p. ej. sobre attributes). Vacio = no filtra.
+    std::function<bool(const MapTarget &)> predicate;
+    //! true: los que no pasan se ven tenues (sin rotulo ni traza); false: se
+    //! ocultan y no se pueden pinchar.
+    bool dim = false;
+
+    //! ¿No filtra nada?
+    bool isEmpty() const
+    {
+        return kinds.isEmpty() && std::isnan(minSpeed) && std::isnan(maxSpeed)
+            && !onlyInWatchedZones && !predicate;
+    }
+};
+
+/*!
+ * \brief Agrupar objetivos cercanos en pantalla (MapWidget::setTargetClustering).
+ *
+ * Con miles de objetivos, al alejar el zoom los iconos se amontonan en una
+ * mancha. Agrupados, cada monton se dibuja como un circulo con el NUMERO de
+ * objetivos que reune. Se agrupa por celdas de \a cellPixels pixeles; una celda
+ * con al menos \a minTargets forma grupo. El objetivo seleccionado y los
+ * atenuados por el filtro no se agrupan nunca.
+ */
+struct TargetClustering
+{
+    bool enabled = false;
+    int cellPixels = 64;            //!< Tamaño de la celda (16..512 px).
+    int minTargets = 3;             //!< Minimo por grupo (2 o mas).
+    //! Solo se agrupa hasta este zoom (incluido); por encima, todos sueltos.
+    //! -1 = a cualquier zoom.
+    int maxZoom = -1;
+    QColor color = QColor(0x15, 0x65, 0xc0);
+};
+
+} // namespace libmapa
+
+Q_DECLARE_METATYPE(libmapa::MapTarget)
+
+#endif // LIBMAPA_MAPTARGET_H_

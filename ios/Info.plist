@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Info.plist de NavegacionCuba (iOS) — Sprint 0, .ipa por GitHub Actions.
+     Lo usa qmake por QMAKE_INFO_PLIST en NavegacionCuba-ios.pri.
+     POR QUÉ un plist propio y no el que genera qmake por defecto:
+     - UIFileSharingEnabled: sin él, la carpeta Documents de la app NO aparece
+       en Finder > iPhone > Archivos, y el usuario no podría copiar el mapa.
+       El mapa va FUERA del .ipa (ver NavegacionCuba-ios.pri), así que esta
+       clave es la que hace posible el flujo "copiar por Finder".
+     - NSLocationWhenInUseUsageDescription (y Always...): el .pro enlaza el
+       módulo positioning; iOS exige el texto de uso o la app se cierra al
+       pedir la ubicación. (En MapaOSM las dos claves ya estaban en su plist.)
+     - CFBundleIdentifier literal com.navegacioncuba.app: qmake NO tiene una
+       variable para fijar el bundle id libremente (lo calcula como
+       QMAKE_TARGET_BUNDLE_PREFIX + "." + QMAKE_BUNDLE, donde QMAKE_BUNDLE
+       deriva de TARGET = NavegacionCuba, es decir, daría
+       com.navegacioncuba.NavegacionCuba). El literal de este plist es el
+       valor que manda para Sideloadly, y el workflow verifica después de
+       compilar que el .app lleva exactamente este id; si Xcode/qmake lo
+       sustituyera, CI falla en voz alta en vez de entregar un id distinto.
+     - Valores literales (1.0, 16.0) en vez de ${...}: con el generador Xcode
+       de qmake, los ${...} los sustituye Xcode, pero un literal no depende
+       de ningún build setting y no puede salir vacío.
+     - UILaunchStoryboardName = LaunchScreen: es la pantalla de arranque
+       por defecto de Qt (QMAKE_IOS_LAUNCH_SCREEN dice la doc de Qt: si no
+       se fija otra, se usa la de por defecto). NO apuntar a un storyboard
+       propio que no existe: eso sí rompería la compilación. -->
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>es</string>
+	<key>CFBundleDisplayName</key>
+	<string>NavegacionCuba</string>
+	<key>CFBundleExecutable</key>
+	<string>${EXECUTABLE_NAME}</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.navegacioncuba.app</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>${PRODUCT_NAME}</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0</string>
+	<key>CFBundleVersion</key>
+	<string>1.0.0</string>
+	<key>LSRequiresIPhoneOS</key>
+	<true/>
+	<key>MinimumOSVersion</key>
+	<string>16.0</string>
+	<key>UILaunchStoryboardName</key>
+	<string>LaunchScreen</string>
+	<key>UISupportedInterfaceOrientations</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>NavegacionCuba usa tu ubicación para centrar el mapa en donde estás y calcular rutas desde ahí. Funciona sin internet.</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>NavegacionCuba usa tu ubicación para centrar el mapa en donde estás y calcular rutas desde ahí, también con la app en segundo plano durante la navegación. Funciona sin internet.</string>
+	<key>UIFileSharingEnabled</key>
+	<true/>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<true/>
+</dict>
+</plist>

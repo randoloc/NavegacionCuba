@@ -1,0 +1,169 @@
+# NavegacionCuba — compilar el .ipa SIN firmar en GitHub Actions.
+# Adaptado del workflow de MapaOSM (.github/workflows/ios.yml, verificado
+# 2026-12-02), pero esto es Qt con qmake, no un proyecto Swift, así que el
+# flujo cambia en lo esencial:
+#   - No hay .xcodeproj en el repo: qmake lo GENERA en CI con
+#     -spec macx-ios-clang. Por eso NO hay scheme compartido que commitear
+#     (en MapaOSM el scheme iOS sí hacía falta porque su .xcodeproj ya
+#     existía en el repo) y NO se usa "xcodebuild archive -scheme ...":
+#     se compila con "xcodebuild -target ..." (build, no archive), que no
+#     necesita scheme. Si más adelante se genera un scheme compartido en un
+#     Mac y se commitea, el paso de compilación puede pasar a archive.
+#   - No hay paso "Regenerate app icons": el proyecto aún no tiene iconos
+#     (ver NavegacionCuba-ios.pri). Cuando los tenga, se añade aquí.
+#   - Qt se instala en CI con install-qt-action (envoltorio de aqtinstall):
+#     el runner macos-15 no trae Qt. Versión 6.5.3, la misma de su Mac.
+# Sin secretos ni certificados: la firma la hace el usuario después con
+# Sideloadly (ver LEEME-IPA.md). Repo PÚBLICO: en repos públicos los
+# minutos de macOS son gratis; en uno privado gastarían 10x.
+name: Build unsigned IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: macos-15
+    # Qt 6.5.3 + libmapa (~150 ficheros) tarda más que el MapaOSM Swift:
+    # 60 min de margen; una compilación normal son ~10-20 min de reloj.
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select Xcode
+        # Copiado de MapaOSM: GitHub retiró macOS 13 (y con él Xcode 14.2),
+        # el runner vigente es macos-15 con Xcode 16.x. Se prueba en orden
+        # y se enseña lo que hay, por si cambian las versiones instaladas.
+        # OJO, riesgo conocido (no verificado en CI todavía): Qt 6.5.3 es
+        # anterior a Xcode 16; si xcodebuild falla por el SDK o el enlazador,
+        # la salida es subir el Qt del workflow (p. ej. 6.8 LTS) o fijar un
+        # Xcode más viejo, no tocar el código de la app.
+        run: |
+          ls /Applications/ | grep Xcode
+          sudo xcode-select -s /Applications/Xcode_16.0.app/Contents/Developer 2>/dev/null || \
+          sudo xcode-select -s /Applications/Xcode_16.1.app/Contents/Developer 2>/dev/null || \
+          sudo xcode-select -s /Applications/Xcode_16.2.app/Contents/Developer 2>/dev/null || \
+          sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer 2>/dev/null || true
+          xcodebuild -version
+          xcodebuild -showsdks
+
+      - name: Install Qt 6.5.3 for iOS
+        # install-qt-action = aqtinstall con caché; descarga el Qt oficial.
+        # host mac + target ios: solo funciona en runner macOS. Versión
+        # 6.5.3 = la Qt de su Mac (el código es dual Qt 5.14 / Qt 6.x, pero
+        # el .ipa se compila con la 6.5.3 que él ya tiene).
+        # modules qtpositioning: el .pro enlaza positioning y NO viene en
+        # qtbase; sin este módulo qmake falla con "Unknown module(s)".
+        # NO se pasa arch: para target ios la acción/aqt resuelve el arch
+        # del dispositivo por defecto (ios, arm64); un arch mal escrito es
+        # el fallo clásico de este paso. Si aqt lo exigiera, sería arch: ios.
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.5.3'
+          host: 'mac'
+          target: 'ios'
+          modules: 'qtpositioning'
+          cache: true
+
+      - name: Verificar integración iOS
+        # El .pri NO está integrado en el .pro hasta que el coordinador
+        # añada include(NavegacionCuba-ios.pri) al final de
+        # NavegacionCuba.pro (ver el .pri). Si falta, fallar AQUÍ con un
+        # mensaje claro es mejor que compilar un .ipa con el bundle id
+        # por defecto (com.yourcompany...) o sin Info.plist propio.
+        run: |
+          grep -q 'NavegacionCuba-ios.pri' NavegacionCuba.pro || {
+            echo "::error::Falta include(NavegacionCuba-ios.pri) al final de NavegacionCuba.pro (ver NavegacionCuba-ios.pri)."
+            exit 1
+          }
+          test -f ios/Info.plist || {
+            echo "::error::Falta ios/Info.plist."
+            exit 1
+          }
+          which qmake
+          qmake -v
+
+      - name: qmake (genera el .xcodeproj)
+        # -spec macx-ios-clang: qmake genera NavegacionCuba.xcodeproj en
+        # build-ios/ en vez de un Makefile (en iOS no se compila con make).
+        # CONFIG+=iphoneos = SDK de dispositivo (arm64), no simulador.
+        # QMAKE_IOS_DEPLOYMENT_TARGET=16.0 por línea de comando además del
+        # .pri, como cinturón y tirantes: la línea de comando manda sobre
+        # el .pro. Se compila fuera del árbol (build-ios/) para no ensuciar
+        # el repo con el .xcodeproj generado ni con los .o.
+        run: |
+          mkdir -p build-ios
+          cd build-ios
+          qmake ../NavegacionCuba.pro -spec macx-ios-clang CONFIG+=iphoneos CONFIG+=release "QMAKE_IOS_DEPLOYMENT_TARGET=16.0"
+          ls -d NavegacionCuba.xcodeproj
+
+      - name: Build .app (unsigned)
+        # build con -target, NO archive con -scheme: el .xcodeproj lo acaba
+        # de generar qmake y no trae scheme compartido; archive exige uno.
+        # -sdk iphoneos = dispositivo físico (el simulador no sirve para
+        # Sideloadly). CODE_SIGNING_ALLOWED=NO: sin firma, sin certificados,
+        # sin secretos en CI; Sideloadly firma después en su Mac.
+        run: |
+          xcodebuild -project build-ios/NavegacionCuba.xcodeproj \
+            -target NavegacionCuba \
+            -configuration Release \
+            -sdk iphoneos \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            ONLY_ACTIVE_ARCH=NO
+
+      - name: Verificar el .app
+        # Localizar el .app sin suponer la ruta exacta (qmake/Xcode la
+        # pueden mover entre versiones) y comprobar lo que Sideloadly va a
+        # necesitar: bundle id exacto com.navegacioncuba.app y mínimo iOS
+        # 16.0. Si el id sale distinto (p. ej. el calculado por qmake),
+        # fallar aquí, no entregar un .ipa con otro id: el App ID gratis
+        # tiene límite de 10 nuevos por semana y no se malgasta.
+        run: |
+          APP_PATH=$(find build-ios -name 'NavegacionCuba.app' -type d | head -n 1)
+          test -n "$APP_PATH" || { echo "::error::No se encontró NavegacionCuba.app en build-ios/."; exit 1; }
+          echo "APP_PATH=$APP_PATH" >> "$GITHUB_ENV"
+          echo "App: $APP_PATH"
+          du -sh "$APP_PATH"
+          BUNDLE_ID=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP_PATH/Info.plist")
+          echo "Bundle id: $BUNDLE_ID"
+          test "$BUNDLE_ID" = "com.navegacioncuba.app" || {
+            echo "::error::Bundle id '$BUNDLE_ID', se esperaba 'com.navegacioncuba.app'. Ver NavegacionCuba-ios.pri."
+            exit 1
+          }
+          MIN_OS=$(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$APP_PATH/Info.plist")
+          echo "MinimumOSVersion: $MIN_OS"
+          test "$MIN_OS" = "16.0" || {
+            echo "::error::MinimumOSVersion '$MIN_OS', se esperaba '16.0'."
+            exit 1
+          }
+
+      - name: Package IPA manually
+        # Empaquetado manual como en MapaOSM: Payload/<app> + zip. El .app
+        # NO lleva datos/ dentro (ver NavegacionCuba-ios.pri): el .ipa debe
+        # salir de ~2 MB y el mapa se copia por Finder. La comprobación de
+        # abajo lo garantiza: si un .mbtiles se colara en el bundle, falla.
+        run: |
+          rm -rf Payload NavegacionCuba.ipa
+          mkdir -p Payload
+          cp -r "$APP_PATH" Payload/
+          zip -r NavegacionCuba.ipa Payload
+          ls -lh NavegacionCuba.ipa
+          if unzip -l NavegacionCuba.ipa | grep -qi 'mbtiles\|sqlitedb'; then
+            echo "::error::El .ipa contiene datos de mapa (.mbtiles/.sqlitedb); deben ir FUERA, por Finder."
+            exit 1
+          fi
+          echo "OK: .ipa sin mapa dentro."
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NavegacionCuba-unsigned
+          path: NavegacionCuba.ipa
+          retention-days: 14

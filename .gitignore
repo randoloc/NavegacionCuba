@@ -1,0 +1,18 @@
+# NavegacionCuba — generados y datos (no van al repo)
+# Los datos del mapa TAMPOCO van al repo: son binarios y el .ipa sale sin
+# ellos a propósito (se copian por Finder; ver LEEME-IPA.md).
+build-*/
+build-ios/
+*.o
+moc_*.cpp
+moc_*.h
+Makefile
+.qmake.stash
+*.app
+*.ipa
+*.xcarchive
+NavegacionCuba
+tests/probar-ruta/probar-ruta
+datos/*.mbtiles
+datos/*.sqlitedb
+.DS_Store
