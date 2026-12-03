@@ -12,7 +12,15 @@
 #   - No hay paso "Regenerate app icons": el proyecto aún no tiene iconos
 #     (ver NavegacionCuba-ios.pri). Cuando los tenga, se añade aquí.
 #   - Qt se instala en CI con install-qt-action (envoltorio de aqtinstall):
-#     el runner macos-15 no trae Qt. Versión 6.5.3, la misma de su Mac.
+#     el runner macos-15 no trae Qt. Versión 6.8.3 LTS: la 6.5.3 que se
+#     usaba antes FALLÓ el 2026-12-03 en el paso "Build .app (unsigned)"
+#     (run 47191719911, ~6 min): Qt 6.5.3 es anterior a Xcode 16 y no lo
+#     soporta; Qt 6.8 documenta Xcode 15 (SDK iOS 17) o superior como
+#     entorno de compilación, con destino iOS 16 o superior (incluido
+#     iOS 18), así que Xcode 16.x ya es válido. El código de la app es
+#     dual Qt 5.14 / Qt 6.x, así que el cambio de 6.5.3 a 6.8.3 en CI no
+#     exige tocar código; la Qt de su Mac sigue siendo la 6.5.3, que es
+#     independiente de la de CI.
 # Sin secretos ni certificados: la firma la hace el usuario después con
 # Sideloadly (ver LEEME-IPA.md). Repo PÚBLICO: en repos públicos los
 # minutos de macOS son gratis; en uno privado gastarían 10x.
@@ -26,7 +34,7 @@ on:
 jobs:
   build:
     runs-on: macos-15
-    # Qt 6.5.3 + libmapa (~150 ficheros) tarda más que el MapaOSM Swift:
+    # Qt 6.8.3 + libmapa (~150 ficheros) tarda más que el MapaOSM Swift:
     # 60 min de margen; una compilación normal son ~10-20 min de reloj.
     timeout-minutes: 60
 
@@ -38,10 +46,9 @@ jobs:
         # Copiado de MapaOSM: GitHub retiró macOS 13 (y con él Xcode 14.2),
         # el runner vigente es macos-15 con Xcode 16.x. Se prueba en orden
         # y se enseña lo que hay, por si cambian las versiones instaladas.
-        # OJO, riesgo conocido (no verificado en CI todavía): Qt 6.5.3 es
-        # anterior a Xcode 16; si xcodebuild falla por el SDK o el enlazador,
-        # la salida es subir el Qt del workflow (p. ej. 6.8 LTS) o fijar un
-        # Xcode más viejo, no tocar el código de la app.
+        # Qt 6.8.3 soporta oficialmente Xcode 15 o superior, así que
+        # Xcode 16.x es válido (con Qt 6.5.3 no lo era: esa fue la causa
+        # del fallo del run 47191719911).
         run: |
           ls /Applications/ | grep Xcode
           sudo xcode-select -s /Applications/Xcode_16.0.app/Contents/Developer 2>/dev/null || \
@@ -51,11 +58,12 @@ jobs:
           xcodebuild -version
           xcodebuild -showsdks
 
-      - name: Install Qt 6.5.3 for iOS
+      - name: Install Qt 6.8.3 for iOS
         # install-qt-action = aqtinstall con caché; descarga el Qt oficial.
         # host mac + target ios: solo funciona en runner macOS. Versión
-        # 6.5.3 = la Qt de su Mac (el código es dual Qt 5.14 / Qt 6.x, pero
-        # el .ipa se compila con la 6.5.3 que él ya tiene).
+        # 6.8.3 LTS: Qt 6.8 documenta Xcode 15 (SDK iOS 17) o superior,
+        # destino iOS 16+ (incluido iOS 18). La 6.5.3 anterior falló con
+        # Xcode 16 en el run 47191719911.
         # modules qtpositioning: el .pro enlaza positioning y NO viene en
         # qtbase; sin este módulo qmake falla con "Unknown module(s)".
         # NO se pasa arch: para target ios la acción/aqt resuelve el arch
@@ -63,7 +71,7 @@ jobs:
         # el fallo clásico de este paso. Si aqt lo exigiera, sería arch: ios.
         uses: jurplel/install-qt-action@v4
         with:
-          version: '6.5.3'
+          version: '6.8.3'
           host: 'mac'
           target: 'ios'
           modules: 'qtpositioning'
