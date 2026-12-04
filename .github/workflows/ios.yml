@@ -46,15 +46,17 @@ jobs:
         # Copiado de MapaOSM: GitHub retiró macOS 13 (y con él Xcode 14.2),
         # el runner vigente es macos-15 con Xcode 16.x. Se prueba en orden
         # y se enseña lo que hay, por si cambian las versiones instaladas.
-        # Qt 6.8.3 soporta oficialmente Xcode 15 o superior, así que
-        # Xcode 16.x es válido (con Qt 6.5.3 no lo era: esa fue la causa
-        # del fallo del run 47191719911).
+        # Se prefiere el 16.4: con el 16.0 el ibtool falló al compilar el
+        # LaunchScreen.storyboard («iOS 18.0 Platform Not Installed», run
+        # 47226235151) aunque todo el C++ compiló bien. Qt 6.8.3 soporta
+        # oficialmente Xcode 15 o superior, así que Xcode 16.x es válido.
         run: |
           ls /Applications/ | grep Xcode
-          sudo xcode-select -s /Applications/Xcode_16.0.app/Contents/Developer 2>/dev/null || \
-          sudo xcode-select -s /Applications/Xcode_16.1.app/Contents/Developer 2>/dev/null || \
+          sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer 2>/dev/null || \
+          sudo xcode-select -s /Applications/Xcode_16.3.app/Contents/Developer 2>/dev/null || \
           sudo xcode-select -s /Applications/Xcode_16.2.app/Contents/Developer 2>/dev/null || \
-          sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer 2>/dev/null || true
+          sudo xcode-select -s /Applications/Xcode_16.1.app/Contents/Developer 2>/dev/null || \
+          sudo xcode-select -s /Applications/Xcode_16.0.app/Contents/Developer 2>/dev/null || true
           xcodebuild -version
           xcodebuild -showsdks
 
